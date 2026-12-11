@@ -1,5 +1,5 @@
 // =========================================
-// LOGIN.JS - CONTROL DE ACCESO SEGURO VÍA GET
+// LOGIN.JS - CONTROL DE ACCESO SEGURO VÍA POST CON TOKEN
 // =========================================
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -9,6 +9,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Nueva URL de la implementación configurada
     const API_URL = "https://script.google.com/macros/s/AKfycbz4pFHwCfKEhodnpHwDAe8ZiPjp6fTMKnD_0WWdV7aXKL7p8Zw_ruuxYP_0l_7HGEMsLw/exec";
+
+    if (new URLSearchParams(window.location.search).get('expirada') === '1' && errorAlert) {
+        errorAlert.textContent = "Tu sesión expiró. Vuelve a iniciar sesión.";
+        errorAlert.style.display = "block";
+    }
 
     if (loginForm) {
         loginForm.addEventListener('submit', async (e) => {
@@ -22,19 +27,22 @@ document.addEventListener('DOMContentLoaded', () => {
             btnSubmit.disabled = true;
             errorAlert.style.display = "none";
 
-            // armamos la url con los datos para mandarlos por GET y evitar el bloqueo cors
-            const urlLogin = `${API_URL}?action=login&usuario=${encodeURIComponent(userIn)}&password=${encodeURIComponent(passIn)}`;
-
+            // Las credenciales viajan en el cuerpo de un POST, nunca en la URL.
             try {
-                const response = await fetch(urlLogin, {
-                    method: "GET"
+                const response = await fetch(API_URL, {
+                    method: "POST",
+                    body: JSON.stringify({ action: "login", usuario: userIn, password: passIn })
                 });
 
                 const result = await response.json();
 
-                if (result.status === "success") {
-                    sessionStorage.setItem('sesion_activa', 'true');
+                if (result.status === "success" && result.token) {
+                    sessionStorage.setItem('token_sesion', result.token);
                     window.location.href = "index.html";
+                } else if (result.status === "bloqueado") {
+                    errorAlert.textContent = "Demasiados intentos fallidos. Espera 15 minutos.";
+                    errorAlert.style.display = "block";
+                    document.getElementById('password').value = "";
                 } else {
                     errorAlert.textContent = "Usuario o contraseña incorrectos.";
                     errorAlert.style.display = "block";
