@@ -1,9 +1,54 @@
 // =========================================
 // 1. EL CANDADO GLOBAL (SEGURIDAD)
 // =========================================
-if (sessionStorage.getItem('sesion_activa') !== 'true') {
+// La sesión ahora depende de un token entregado por el servidor (Apps Script).
+// Sin token válido, el servidor no entrega ni modifica datos.
+if (!sessionStorage.getItem('token_sesion')) {
     window.location.href = "login.html";
 }
+
+// =========================================
+// 1.1 CONEXIÓN SEGURA CON LA BASE DE DATOS
+// Todas las peticiones a Apps Script se envían por POST con el token de sesión.
+// Las lecturas (GET) se convierten en { action: "admin" } y las escrituras
+// conservan su contenido original, agregando el token.
+// =========================================
+(function () {
+    const APPS_SCRIPT = 'https://script.google.com/macros/s/';
+    const fetchOriginal = window.fetch.bind(window);
+
+    function cerrarSesionLocal() {
+        sessionStorage.removeItem('token_sesion');
+        window.location.href = "login.html?expirada=1";
+    }
+
+    window.fetch = async function (recurso, opciones) {
+        opciones = opciones || {};
+        const url = String(recurso instanceof Request ? recurso.url : recurso);
+        if (!url.startsWith(APPS_SCRIPT)) return fetchOriginal(recurso, opciones);
+
+        const metodo = (opciones.method || 'GET').toUpperCase();
+        let cuerpo = {};
+        if (metodo === 'GET') {
+            cuerpo = { action: 'admin' };
+        } else {
+            try { cuerpo = JSON.parse(opciones.body || '{}'); } catch (e) { cuerpo = {}; }
+        }
+        cuerpo.token = sessionStorage.getItem('token_sesion') || '';
+
+        const respuesta = await fetchOriginal(url.split('?')[0], {
+            method: 'POST',
+            body: JSON.stringify(cuerpo)
+        });
+
+        try {
+            const datos = await respuesta.clone().json();
+            if (datos && datos.status === 'unauthorized') cerrarSesionLocal();
+        } catch (e) { /* respuesta sin JSON: se deja pasar */ }
+
+        return respuesta;
+    };
+})();
 
 // =========================================
 // APP.JS - LÓGICA GLOBAL DE NOTIFICACIONES Y SESIÓN
@@ -173,8 +218,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         btnConfirmar.addEventListener('click', () => {
             btnConfirmar.textContent = "Saliendo...";
-            sessionStorage.removeItem('sesion_activa'); 
-            window.location.href = "login.html"; 
+            fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'logout' }) })
+                .catch(() => {})
+                .finally(() => {
+                    sessionStorage.removeItem('token_sesion');
+                    window.location.href = "login.html";
+                });
         });
     }
 });
